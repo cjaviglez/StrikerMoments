@@ -11,8 +11,8 @@
 No compiler or external DLLs are required to play the prebuilt Windows executable!
 
 1. **Download the full game folder (ZIP)**:
-   - [**Download StrikerMoments (ZIP)**](https://github.com/cjaviglez/StrikerMoments/archive/refs/heads/main.zip) *(or click the green **`Code` → `Download ZIP`** button at the top of this page)*
-   - Or grab the packaged release from the [**GitHub Releases Page**](https://github.com/cjaviglez/StrikerMoments/releases).
+   - [**Download StrikerMoments (ZIP — Recommended)**](https://github.com/cjaviglez/StrikerMoments/archive/refs/heads/main.zip) *(or click the green **`Code` → `Download ZIP`** button at the top of this page)*
+   - Or download just the standalone executable directly: [**Download `StrikerMoments.exe`**](https://github.com/cjaviglez/StrikerMoments/raw/main/StrikerMoments.exe) *(note: unzipping the full folder keeps `resources/ui_font.ttf` alongside the `.exe` for crisp TrueType fonts!)*
 2. **Extract (Unzip)** the downloaded folder anywhere on your computer (keep `StrikerMoments.exe` together with the `resources/` folder so the custom TrueType font loads crisply!).
 3. Double-click **`StrikerMoments.exe`** to launch the game!
 
