@@ -9,5 +9,6 @@ out/
 .DS_Store
 Thumbs.db
 
-# Runtime high scores
+# Runtime high scores & saved user preferences
 striker_scores.csv
+striker_settings.cfg

@@ -2,50 +2,184 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 
 namespace soccer {
 
 namespace {
 constexpr float kMomentIntroDuration = 4.20f;
+constexpr const char* kSettingsFile = "striker_settings.cfg";
 }
 
 Game::Game(bool enableAudio)
     : rng_(std::random_device{}()),
       gkAI_(difficulty_),
       scoreMgr_("striker_scores.csv") {
-    SetConfigFlags(FLAG_MSAA_4X_HINT);
+    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(PitchRenderer::kScreenW, PitchRenderer::kScreenH, "Striker Moments — 2D Soccer Arcade");
+    SetWindowMinSize(640, 360);
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
+
+    canvas_ = LoadRenderTexture(PitchRenderer::kScreenW, PitchRenderer::kScreenH);
+    SetTextureFilter(canvas_.texture, TEXTURE_FILTER_BILINEAR);
+    updateViewportTransform();
 
     renderer_.loadAssets();
     renderer_.initCrowd(rng_);
     audio_.init(enableAudio);
     scoreMgr_.load();
+    loadSettings();
+
+    // Apply saved fullscreen preference only in interactive desktop sessions
+    if (enableAudio && fullscreen_) {
+        setFullscreen(true);
+    }
 }
 
 Game::~Game() {
+    saveSettings();
     renderer_.unloadAssets();
     audio_.shutdown();
+    if (canvas_.id != 0) {
+        UnloadRenderTexture(canvas_);
+    }
     if (IsWindowReady()) {
         CloseWindow();
     }
 }
 
+void Game::updateViewportTransform() {
+    float winW = static_cast<float>(std::max(1, GetScreenWidth()));
+    float winH = static_cast<float>(std::max(1, GetScreenHeight()));
+    float virtW = static_cast<float>(PitchRenderer::kScreenW);
+    float virtH = static_cast<float>(PitchRenderer::kScreenH);
+
+    viewportScale_ = std::min(winW / virtW, winH / virtH);
+    float drawW = virtW * viewportScale_;
+    float drawH = virtH * viewportScale_;
+    viewportDest_ = {
+        (winW - drawW) * 0.5f,
+        (winH - drawH) * 0.5f,
+        drawW,
+        drawH
+    };
+}
+
+Vector2 Game::getVirtualMousePosition() const {
+    Vector2 raw = GetMousePosition();
+    float vx = (raw.x - viewportDest_.x) / std::max(0.001f, viewportScale_);
+    float vy = (raw.y - viewportDest_.y) / std::max(0.001f, viewportScale_);
+    return {
+        clampf(vx, 0.0f, static_cast<float>(PitchRenderer::kScreenW)),
+        clampf(vy, 0.0f, static_cast<float>(PitchRenderer::kScreenH))
+    };
+}
+
+bool Game::isFullscreenActive() const {
+    return IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) || IsWindowFullscreen();
+}
+
+void Game::setFullscreen(bool enable) {
+    bool currentlyFull = isFullscreenActive();
+    if (enable && !currentlyFull) {
+        ToggleBorderlessWindowed();
+    } else if (!enable && currentlyFull) {
+        if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE)) {
+            ToggleBorderlessWindowed();
+        } else if (IsWindowFullscreen()) {
+            ToggleFullscreen();
+        }
+        SetWindowSize(PitchRenderer::kScreenW, PitchRenderer::kScreenH);
+        int mon = GetCurrentMonitor();
+        int monW = GetMonitorWidth(mon);
+        int monH = GetMonitorHeight(mon);
+        if (monW > PitchRenderer::kScreenW && monH > PitchRenderer::kScreenH) {
+            SetWindowPosition((monW - PitchRenderer::kScreenW) / 2, (monH - PitchRenderer::kScreenH) / 2);
+        }
+    }
+    fullscreen_ = isFullscreenActive();
+    updateViewportTransform();
+    saveSettings();
+}
+
+void Game::loadSettings() {
+    std::ifstream in(kSettingsFile);
+    if (!in.is_open()) return;
+
+    std::string line;
+    while (std::getline(in, line)) {
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = line.substr(0, eq);
+        std::string val = line.substr(eq + 1);
+        try {
+            if (key == "volume") {
+                audio_.setVolume(std::stof(val));
+            } else if (key == "muted") {
+                audio_.setMuted(std::stoi(val) != 0);
+            } else if (key == "fullscreen") {
+                fullscreen_ = (std::stoi(val) != 0);
+            } else if (key == "difficulty") {
+                int d = std::clamp(std::stoi(val), 0, 2);
+                difficulty_ = static_cast<Difficulty>(d);
+                gkAI_.setDifficulty(difficulty_);
+            } else if (key == "team") {
+                int t = std::stoi(val);
+                if (t >= 0 && static_cast<size_t>(t) < getTeamPalettes().size()) {
+                    teamPaletteIndex_ = static_cast<size_t>(t);
+                }
+            }
+        } catch (...) {
+            // Ignore malformed lines safely
+        }
+    }
+}
+
+void Game::saveSettings() const {
+    std::ofstream out(kSettingsFile);
+    if (!out.is_open()) return;
+    out << "volume=" << audio_.getVolume() << "\n";
+    out << "muted=" << (audio_.isMuted() ? 1 : 0) << "\n";
+    out << "fullscreen=" << (fullscreen_ ? 1 : 0) << "\n";
+    out << "difficulty=" << static_cast<int>(difficulty_) << "\n";
+    out << "team=" << teamPaletteIndex_ << "\n";
+}
+
+void Game::renderFrameToWindow() {
+    updateViewportTransform();
+
+    // Render crisp 1280x720 virtual canvas
+    BeginTextureMode(canvas_);
+    ClearBackground(Color{18, 28, 48, 255});
+    draw();
+    EndTextureMode();
+
+    // Blit scaled to window/fullscreen preserving exact 16:9 aspect ratio
+    BeginDrawing();
+    ClearBackground(Color{8, 12, 22, 255});
+    Rectangle src{0.0f, 0.0f, static_cast<float>(canvas_.texture.width), -static_cast<float>(canvas_.texture.height)};
+    DrawTexturePro(canvas_.texture, src, viewportDest_, {0.0f, 0.0f}, 0.0f, WHITE);
+    EndDrawing();
+}
+
 void Game::run() {
     while (!WindowShouldClose() && !shouldQuit_) {
         float dt = std::min(GetFrameTime(), 0.05f);
-        update(dt);
 
-        BeginDrawing();
-        ClearBackground(Color{18, 28, 48, 255});
-        draw();
-        EndDrawing();
+        // Global F11 fullscreen toggle
+        if (IsKeyPressed(KEY_F11)) {
+            setFullscreen(!isFullscreenActive());
+        }
+
+        update(dt);
+        renderFrameToWindow();
     }
 }
 
 bool Game::drawButton(Rectangle bounds, const char* label, Color baseColor, Color hoverColor, int fontSize) {
-    Vector2 mouse = GetMousePosition();
+    Vector2 mouse = getVirtualMousePosition();
     bool hovered = CheckCollisionPointRec(mouse, bounds);
     bool clicked = hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 
@@ -54,14 +188,10 @@ bool Game::drawButton(Rectangle bounds, const char* label, Color baseColor, Colo
         drawRect.y -= 3.0f;
     }
 
-    // Soft drop shadow
     DrawRectangleRounded({drawRect.x, drawRect.y + 6.0f, drawRect.width, drawRect.height}, 0.35f, 8, Color{0, 0, 0, 125});
-    // Button body
     DrawRectangleRounded(drawRect, 0.35f, 8, hovered ? hoverColor : baseColor);
-    // Glossy top bevel highlight
     DrawRectangleRounded({drawRect.x + 4.0f, drawRect.y + 3.0f, drawRect.width - 8.0f, drawRect.height * 0.42f},
                          0.35f, 8, Color{255, 255, 255, hovered ? static_cast<unsigned char>(52) : static_cast<unsigned char>(34)});
-    // Crisp border
     DrawRectangleRoundedLinesEx(drawRect, 0.35f, 8, hovered ? 3.0f : 2.0f,
                                 hovered ? Color{255, 246, 168, 255} : Color{255, 255, 255, 195});
 
@@ -126,7 +256,7 @@ void Game::launchCurrentMatchMoment() {
 
 ScenarioInput Game::pollScenarioInput() {
     ScenarioInput input;
-    Vector2 mouse = GetMousePosition();
+    Vector2 mouse = getVirtualMousePosition();
     bool mouseMoved = (std::hypot(mouse.x - lastMousePos_.x, mouse.y - lastMousePos_.y) > 0.5f) ||
                       IsMouseButtonDown(MOUSE_BUTTON_LEFT);
     lastMousePos_ = mouse;
@@ -196,10 +326,10 @@ void Game::update(float dt) {
     timeSec_ += dt;
     renderer_.update(dt);
     particles_.update(dt);
+    fullscreen_ = isFullscreenActive();
 
     if (screen_ == GameScreen::MomentIntro) {
         introTimer_ -= dt;
-        // Give 0.35s anti-accidental-click buffer, then allow click/Space skip anytime
         bool canSkip = (introTimer_ <= kMomentIntroDuration - 0.35f);
         if (introTimer_ <= 0.0f || (canSkip && (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_SPACE)))) {
             screen_ = GameScreen::Playing;
@@ -234,6 +364,9 @@ void Game::update(float dt) {
             }
         }
     } else if (screen_ != GameScreen::MainMenu && IsKeyPressed(KEY_ESCAPE)) {
+        if (screen_ == GameScreen::Settings) {
+            saveSettings();
+        }
         screen_ = GameScreen::MainMenu;
     }
 }
@@ -260,12 +393,10 @@ void Game::drawMainMenu() {
     renderer_.drawStadiumBackdrop(currentTeam(), timeSec_, true);
     DrawRectangle(0, 0, PitchRenderer::kScreenW, PitchRenderer::kScreenH, Color{10, 16, 36, 126});
 
-    // Animated floating spinning soccer balls framing the title
     float bob = std::sin(timeSec_ * 2.8f) * 12.0f;
     PitchRenderer::drawSoccerBall({152.0f, 102.0f + bob}, 42.0f, timeSec_ * 65.0f);
     PitchRenderer::drawSoccerBall({1128.0f, 102.0f - bob}, 42.0f, -timeSec_ * 65.0f);
 
-    // Bold TrueType Title Banner
     renderer_.drawTextCentered("STRIKER MOMENTS", PitchRenderer::kScreenW * 0.5f, 64.0f, 66.0f, Color{255, 224, 52, 255}, true);
 
     const char* sub = "COLORFUL 2D SOCCER MATCH ACTIONS  |  PENALTIES, FREE KICKS, CORNERS, 1v1s & VOLLEYS";
@@ -276,7 +407,6 @@ void Game::drawMainMenu() {
                                 0.45f, 8, 1.5f, Color{92, 242, 255, 110});
     renderer_.drawTextCentered(sub, PitchRenderer::kScreenW * 0.5f, 156.0f, 16.5f, Color{92, 242, 255, 255});
 
-    // Center glossy menu panel
     float cardW = 420.0f;
     float cardX = (PitchRenderer::kScreenW - cardW) * 0.5f;
     DrawRectangleRounded({cardX - 24, 212, cardW + 48, 440}, 0.12f, 10, Color{12, 20, 44, 232});
@@ -288,7 +418,7 @@ void Game::drawMainMenu() {
     if (drawButton({cardX, 322, cardW, 62}, "PRACTICE ACTIONS", Color{24, 142, 234, 255}, Color{54, 176, 255, 255}, 23)) {
         screen_ = GameScreen::PracticeSelect;
     }
-    if (drawButton({cardX, 400, cardW, 62}, "TEAM & DIFFICULTY", Color{132, 60, 234, 255}, Color{162, 94, 255, 255}, 23)) {
+    if (drawButton({cardX, 400, cardW, 62}, "SETTINGS", Color{132, 60, 234, 255}, Color{162, 94, 255, 255}, 23)) {
         screen_ = GameScreen::Settings;
     }
     if (drawButton({cardX, 478, cardW, 62}, "HIGH SCORES", Color{234, 144, 22, 255}, Color{255, 176, 50, 255}, 23)) {
@@ -298,12 +428,14 @@ void Game::drawMainMenu() {
         shouldQuit_ = true;
     }
 
-    std::string footer = "Kit: " + currentTeam().name + "   |   Keeper AI: " + difficultyName(difficulty_) +
-                         "   |   Career Goals: " + std::to_string(scoreMgr_.getCareerStats().totalGoals);
-    float fw = renderer_.measureText(footer.c_str(), 15.5f);
+    int volPct = audio_.isMuted() ? 0 : static_cast<int>(std::round(audio_.getVolume() * 100.0f));
+    std::string footer = "Kit: " + currentTeam().name + "   |   AI: " + difficultyName(difficulty_) +
+                         "   |   Vol: " + std::to_string(volPct) + "%   |   " +
+                         (fullscreen_ ? "Fullscreen" : "Windowed");
+    float fw = renderer_.measureText(footer.c_str(), 15.0f);
     DrawRectangleRounded({(PitchRenderer::kScreenW - fw) * 0.5f - 22, 672, fw + 44, 32},
                          0.4f, 6, Color{12, 18, 38, 224});
-    renderer_.drawTextCentered(footer.c_str(), PitchRenderer::kScreenW * 0.5f, 679.0f, 15.5f, Color{232, 240, 255, 242});
+    renderer_.drawTextCentered(footer.c_str(), PitchRenderer::kScreenW * 0.5f, 679.0f, 15.0f, Color{232, 240, 255, 242});
 }
 
 void Game::drawPracticeSelect() {
@@ -352,59 +484,169 @@ void Game::drawPracticeSelect() {
 
 void Game::drawSettings() {
     renderer_.drawStadiumBackdrop(currentTeam(), timeSec_, true);
-    DrawRectangle(0, 0, PitchRenderer::kScreenW, PitchRenderer::kScreenH, Color{10, 16, 36, 168});
+    DrawRectangle(0, 0, PitchRenderer::kScreenW, PitchRenderer::kScreenH, Color{10, 16, 36, 174});
 
-    renderer_.drawTextCentered("TEAM COLORS & GOALKEEPER AI", PitchRenderer::kScreenW * 0.5f, 52.0f, 40.0f, Color{255, 224, 66, 255}, true);
+    renderer_.drawTextCentered("SETTINGS", PitchRenderer::kScreenW * 0.5f, 34.0f, 42.0f, Color{255, 224, 66, 255}, true);
 
-    DrawRectangleRounded({190, 126, 900, 174}, 0.16f, 8, Color{14, 22, 46, 236});
-    renderer_.drawText("GOALKEEPER INTELLIGENCE & REACTION SPEED", 228.0f, 144.0f, 18.0f, Color{102, 232, 255, 255});
+    Vector2 mouse = getVirtualMousePosition();
+
+    // =========================================================================
+    // TOP-LEFT CARD: AUDIO & MASTER VOLUME (Interactive Slider + Buttons)
+    // =========================================================================
+    DrawRectangleRounded({80, 96, 540, 198}, 0.14f, 8, Color{14, 22, 46, 238});
+    DrawRectangleRoundedLinesEx({80, 96, 540, 198}, 0.14f, 8, 2.0f, Color{0, 226, 168, 140});
+    renderer_.drawText("AUDIO & VOLUME", 108.0f, 112.0f, 19.0f, Color{0, 236, 176, 255});
+
+    float effVol = audio_.getEffectiveVolume();
+    int volPct = static_cast<int>(std::round(effVol * 100.0f));
+    char volBuf[32];
+    if (audio_.isMuted()) {
+        std::snprintf(volBuf, sizeof(volBuf), "MUTED");
+    } else {
+        std::snprintf(volBuf, sizeof(volBuf), "%d%%", volPct);
+    }
+    renderer_.drawText(volBuf, 524.0f, 112.0f, 20.0f, audio_.isMuted() ? Color{255, 96, 116, 255} : Color{255, 224, 66, 255});
+
+    // Interactive Volume Slider bar
+    Rectangle sliderTrack{176, 164, 348, 18};
+    Rectangle sliderHit{166, 148, 368, 50};
+
+    if (CheckCollisionPointRec(mouse, sliderHit) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        draggingVolume_ = true;
+    }
+    if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        if (draggingVolume_) {
+            draggingVolume_ = false;
+            audio_.playClick();
+            saveSettings();
+        }
+    }
+    if (draggingVolume_) {
+        float t = clampf((mouse.x - sliderTrack.x) / sliderTrack.width, 0.0f, 1.0f);
+        audio_.setVolume(t);
+    }
+
+    // - / + Step buttons flanking the slider
+    if (drawButton({108, 152, 52, 42}, "-", Color{42, 56, 94, 255}, Color{68, 88, 138, 255}, 24)) {
+        audio_.setVolume(audio_.getVolume() - 0.10f);
+        audio_.playClick();
+        saveSettings();
+    }
+    if (drawButton({540, 152, 52, 42}, "+", Color{42, 56, 94, 255}, Color{68, 88, 138, 255}, 24)) {
+        audio_.setVolume(audio_.getVolume() + 0.10f);
+        audio_.playClick();
+        saveSettings();
+    }
+
+    // Render slider track, filled progress & knob
+    DrawRectangleRounded(sliderTrack, 0.5f, 6, Color{34, 46, 78, 255});
+    if (effVol > 0.001f) {
+        DrawRectangleRounded({sliderTrack.x, sliderTrack.y, sliderTrack.width * effVol, sliderTrack.height},
+                             0.5f, 6, Color{0, 224, 152, 255});
+    }
+    float knobX = sliderTrack.x + sliderTrack.width * effVol;
+    float knobY = sliderTrack.y + sliderTrack.height * 0.5f;
+    DrawCircle(static_cast<int>(knobX), static_cast<int>(knobY), draggingVolume_ ? 15.0f : 13.0f, WHITE);
+    DrawCircleLines(static_cast<int>(knobX), static_cast<int>(knobY), draggingVolume_ ? 15.0f : 13.0f, Color{0, 196, 136, 255});
+
+    // Mute toggle & Test SFX buttons
+    if (drawButton({108, 220, 232, 50}, audio_.isMuted() ? "UNMUTE AUDIO" : "MUTE AUDIO",
+                   audio_.isMuted() ? Color{216, 52, 82, 255} : Color{52, 68, 108, 255},
+                   audio_.isMuted() ? Color{244, 78, 108, 255} : Color{76, 96, 148, 255}, 18)) {
+        audio_.setMuted(!audio_.isMuted());
+        if (!audio_.isMuted()) audio_.playClick();
+        saveSettings();
+    }
+    if (drawButton({360, 220, 232, 50}, "TEST SOUND",
+                   Color{26, 144, 236, 255}, Color{56, 178, 255, 255}, 18)) {
+        audio_.playWhistle();
+    }
+
+    // =========================================================================
+    // TOP-RIGHT CARD: DISPLAY MODE (Real Windowed / Fullscreen Toggle)
+    // =========================================================================
+    DrawRectangleRounded({660, 96, 540, 198}, 0.14f, 8, Color{14, 22, 46, 238});
+    DrawRectangleRoundedLinesEx({660, 96, 540, 198}, 0.14f, 8, 2.0f, Color{64, 196, 255, 140});
+    renderer_.drawText("DISPLAY MODE", 688.0f, 112.0f, 19.0f, Color{82, 214, 255, 255});
+
+    bool isFull = isFullscreenActive();
+    char resBuf[64];
+    std::snprintf(resBuf, sizeof(resBuf), "%s  (%dx%d)",
+                  isFull ? "FULLSCREEN" : "WINDOWED", GetScreenWidth(), GetScreenHeight());
+    renderer_.drawText(resBuf, 946.0f, 114.0f, 15.0f, Color{255, 224, 66, 255});
+
+    if (drawButton({688, 156, 234, 64}, "WINDOWED",
+                   !isFull ? Color{0, 186, 110, 255} : Color{42, 54, 88, 255},
+                   !isFull ? Color{0, 218, 134, 255} : Color{68, 84, 128, 255}, 21)) {
+        setFullscreen(false);
+    }
+    if (drawButton({938, 156, 234, 64}, "FULLSCREEN",
+                   isFull ? Color{0, 186, 110, 255} : Color{42, 54, 88, 255},
+                   isFull ? Color{0, 218, 134, 255} : Color{68, 84, 128, 255}, 21)) {
+        setFullscreen(true);
+    }
+
+    renderer_.drawTextCentered("Scales cleanly to any screen  |  Press F11 anytime to toggle!",
+                               930.0f, 244.0f, 14.5f, Color{204, 220, 248, 230});
+
+    // =========================================================================
+    // MIDDLE CARD: GOALKEEPER AI DIFFICULTY
+    // =========================================================================
+    DrawRectangleRounded({80, 312, 1120, 134}, 0.16f, 8, Color{14, 22, 46, 238});
+    renderer_.drawText("GOALKEEPER AI DIFFICULTY", 108.0f, 326.0f, 18.0f, Color{168, 122, 255, 255});
 
     const Difficulty diffs[3] = {Difficulty::Amateur, Difficulty::Pro, Difficulty::WorldClass};
     const char* diffDescs[3] = {
         "Slower reaction, forgiving angles",
         "Balanced physics & habit reading",
-        "Lightning reflexes & sharp reads"
+        "Fast reflexes & sharp reads"
     };
     for (int i = 0; i < 3; ++i) {
-        float x = 228.0f + i * 282.0f;
+        float x = 108.0f + i * 362.0f;
         bool active = (difficulty_ == diffs[i]);
-        Color base = active ? Color{0, 190, 114, 255} : Color{42, 54, 88, 255};
-        Color hov = active ? Color{0, 220, 136, 255} : Color{68, 84, 128, 255};
-        if (drawButton({x, 184, 256, 66}, difficultyName(diffs[i]).c_str(), base, hov, 22)) {
+        Color base = active ? Color{0, 186, 110, 255} : Color{42, 54, 88, 255};
+        Color hov = active ? Color{0, 218, 134, 255} : Color{68, 84, 128, 255};
+        if (drawButton({x, 358, 336, 52}, difficultyName(diffs[i]).c_str(), base, hov, 21)) {
             difficulty_ = diffs[i];
             gkAI_.setDifficulty(difficulty_);
+            saveSettings();
         }
-        renderer_.drawTextCentered(diffDescs[i], x + 128.0f, 264.0f, 13.0f, Color{212, 226, 248, 235});
+        renderer_.drawTextCentered(diffDescs[i], x + 168.0f, 418.0f, 13.0f, Color{210, 224, 248, 230});
     }
 
-    DrawRectangleRounded({190, 322, 900, 218}, 0.16f, 8, Color{14, 22, 46, 236});
-    renderer_.drawText("SELECT YOUR STRIKER KIT COLORS", 228.0f, 340.0f, 18.0f, Color{255, 196, 72, 255});
+    // =========================================================================
+    // BOTTOM CARD: STRIKER KIT COLORS
+    // =========================================================================
+    DrawRectangleRounded({80, 462, 1120, 152}, 0.16f, 8, Color{14, 22, 46, 238});
+    renderer_.drawText("STRIKER KIT COLORS", 108.0f, 476.0f, 18.0f, Color{255, 196, 72, 255});
 
     const auto& palettes = getTeamPalettes();
     for (size_t i = 0; i < palettes.size(); ++i) {
-        float x = 216.0f + static_cast<float>(i) * 172.0f;
-        float y = 382.0f;
+        float x = 108.0f + static_cast<float>(i) * 218.0f;
+        float y = 506.0f;
         bool selected = (i == teamPaletteIndex_);
-        Rectangle box{x, y, 156, 128};
-        bool hovered = CheckCollisionPointRec(GetMousePosition(), box);
+        Rectangle box{x, y, 196, 94};
+        bool hovered = CheckCollisionPointRec(mouse, box);
 
         DrawRectangleRounded(box, 0.22f, 8, selected ? Color{44, 62, 108, 255} : Color{24, 34, 64, 245});
         DrawRectangleRoundedLinesEx(box, 0.22f, 8, selected ? 3.5f : 1.5f,
                                     selected ? Color{255, 224, 66, 255} : (hovered ? WHITE : Color{120, 140, 185, 150}));
 
-        DrawRectangleRounded({x + 48, y + 18, 60, 56}, 0.3f, 6, toRayColor(palettes[i].primary));
-        DrawRectangle(static_cast<int>(x + 48), static_cast<int>(y + 30), 60, 10, toRayColor(palettes[i].secondary));
-        renderer_.drawTextCentered("10", x + 78.0f, y + 44.0f, 22.0f, toRayColor(palettes[i].secondary));
-        renderer_.drawTextCentered(palettes[i].name.c_str(), x + 78.0f, y + 92.0f, 14.0f, WHITE);
+        DrawRectangleRounded({x + 18, y + 18, 52, 56}, 0.3f, 6, toRayColor(palettes[i].primary));
+        DrawRectangle(static_cast<int>(x + 18), static_cast<int>(y + 30), 52, 9, toRayColor(palettes[i].secondary));
+        renderer_.drawTextCentered("10", x + 44.0f, y + 43.0f, 20.0f, toRayColor(palettes[i].secondary));
+        renderer_.drawText(palettes[i].name.c_str(), x + 80.0f, y + 39.0f, 13.5f, WHITE);
 
         if (hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             teamPaletteIndex_ = i;
             audio_.playClick();
+            saveSettings();
         }
     }
 
-    if (drawButton({PitchRenderer::kScreenW * 0.5f - 140, 584, 280, 58}, "SAVE & BACK",
+    if (drawButton({PitchRenderer::kScreenW * 0.5f - 150, 634, 300, 58}, "SAVE & BACK",
                    Color{0, 184, 112, 255}, Color{0, 218, 136, 255}, 22)) {
+        saveSettings();
         screen_ = GameScreen::MainMenu;
     }
 }
@@ -501,7 +743,6 @@ void Game::drawMomentIntro() {
         renderer_.drawTextCentered(oppEv.c_str(), PitchRenderer::kScreenW * 0.5f, 392.0f, 17.0f, WHITE);
     }
 
-    // Smooth readable countdown bar (4.20s total)
     float frac = clampf(introTimer_ / kMomentIntroDuration, 0.0f, 1.0f);
     DrawRectangleRounded({340, 440, 600, 12}, 0.5f, 6, Color{34, 46, 78, 255});
     DrawRectangleRounded({340, 440, 600.0f * frac, 12}, 0.5f, 6, accent);
@@ -555,16 +796,16 @@ void Game::captureShowcaseScreenshots(const std::string& /*outputDir*/) {
         for (int i = 0; i < 4; ++i) {
             renderer_.update(0.016f);
             particles_.update(0.016f);
-            BeginDrawing();
-            ClearBackground(Color{18, 28, 48, 255});
-            draw();
-            EndDrawing();
+            renderFrameToWindow();
         }
         TakeScreenshot(filename.c_str());
     };
 
     screen_ = GameScreen::MainMenu;
     renderAndSave("01_main_menu.png");
+
+    screen_ = GameScreen::Settings;
+    renderAndSave("07_settings_page.png");
 
     startPractice(ScenarioType::Penalty);
     ScenarioInput penInput;

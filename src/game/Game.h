@@ -32,7 +32,7 @@ public:
 
     void run();
 
-    // Captures visual screenshots of the menu and key scenarios (used for headless verification)
+    // Captures visual screenshots of the menu, scenarios & settings (for headless verification)
     void captureShowcaseScreenshots(const std::string& outputDir);
 
 private:
@@ -44,6 +44,13 @@ private:
     bool shouldQuit_ = false;
     bool scoreSavedThisMatch_ = false;
     std::string playerName_ = "STRIKER";
+
+    // Display & audio settings
+    bool fullscreen_ = false;
+    bool draggingVolume_ = false;
+    RenderTexture2D canvas_{};
+    Rectangle viewportDest_{0, 0, static_cast<float>(PitchRenderer::kScreenW), static_cast<float>(PitchRenderer::kScreenH)};
+    float viewportScale_ = 1.0f;
 
     std::mt19937 rng_;
     GoalkeeperAI gkAI_;
@@ -60,6 +67,15 @@ private:
 
     void update(float dt);
     void draw();
+    void renderFrameToWindow();
+    void updateViewportTransform();
+    Vector2 getVirtualMousePosition() const;
+
+    // Real display mode & settings persistence
+    bool isFullscreenActive() const;
+    void setFullscreen(bool enable);
+    void loadSettings();
+    void saveSettings() const;
 
     // Screen update/draw helpers
     bool drawButton(Rectangle bounds, const char* label, Color baseColor, Color hoverColor, int fontSize = 24);

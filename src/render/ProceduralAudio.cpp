@@ -55,8 +55,9 @@ void ProceduralAudio::init(bool enableAudio) {
     clang_   = synthTone(0.32f, 920.0f, 640.0f, 0.12f, 0.65f);
     save_    = synthTone(0.16f, 240.0f, 110.0f, 0.35f, 0.65f);
     whistle_ = synthTone(0.26f, 2400.0f, 2550.0f, 0.05f, 0.30f);
-    click_   = synthTone(0.06f, 640.0f, 860.0f, 0.05f, 0.35f);
+    click_   = synthTone(0.06f, 640.0f, 860.0f, 0.05f, 0.40f);
     ready_ = true;
+    applyVolume();
 }
 
 void ProceduralAudio::shutdown() {
@@ -71,11 +72,36 @@ void ProceduralAudio::shutdown() {
     ready_ = false;
 }
 
-void ProceduralAudio::playKick()      { if (ready_) PlaySound(kick_); }
-void ProceduralAudio::playGoalCheer() { if (ready_) PlaySound(cheer_); }
-void ProceduralAudio::playPostClang() { if (ready_) PlaySound(clang_); }
-void ProceduralAudio::playSaveThud()  { if (ready_) PlaySound(save_); }
-void ProceduralAudio::playWhistle()   { if (ready_) PlaySound(whistle_); }
-void ProceduralAudio::playClick()     { if (ready_) PlaySound(click_); }
+void ProceduralAudio::applyVolume() {
+    if (!ready_) return;
+    float eff = getEffectiveVolume();
+    SetMasterVolume(eff);
+    SetSoundVolume(kick_, eff);
+    SetSoundVolume(cheer_, eff);
+    SetSoundVolume(clang_, eff);
+    SetSoundVolume(save_, eff);
+    SetSoundVolume(whistle_, eff);
+    SetSoundVolume(click_, eff);
+}
+
+void ProceduralAudio::setVolume(float volume) {
+    volume_ = std::clamp(volume, 0.0f, 1.0f);
+    if (volume_ > 0.001f && muted_) {
+        muted_ = false;
+    }
+    applyVolume();
+}
+
+void ProceduralAudio::setMuted(bool muted) {
+    muted_ = muted;
+    applyVolume();
+}
+
+void ProceduralAudio::playKick()      { if (ready_ && !muted_ && volume_ > 0.001f) PlaySound(kick_); }
+void ProceduralAudio::playGoalCheer() { if (ready_ && !muted_ && volume_ > 0.001f) PlaySound(cheer_); }
+void ProceduralAudio::playPostClang() { if (ready_ && !muted_ && volume_ > 0.001f) PlaySound(clang_); }
+void ProceduralAudio::playSaveThud()  { if (ready_ && !muted_ && volume_ > 0.001f) PlaySound(save_); }
+void ProceduralAudio::playWhistle()   { if (ready_ && !muted_ && volume_ > 0.001f) PlaySound(whistle_); }
+void ProceduralAudio::playClick()     { if (ready_ && !muted_ && volume_ > 0.001f) PlaySound(click_); }
 
 } // namespace soccer

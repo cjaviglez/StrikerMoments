@@ -30,9 +30,9 @@ No compiler or external DLLs are required to play the prebuilt Windows executabl
 | :---: | :---: |
 | ![Corner Kick](resources/screenshots/04_corner_zones.png) | ![1v1 Breakaway](resources/screenshots/05_breakaway_rushing_gk.png) |
 
-| Cross Volley (Moving Cross + Timing Sweet Spot) |
-| :---: |
-| ![Cross Volley](resources/screenshots/06_cross_volley.png) |
+| Cross Volley (Moving Cross + Timing Sweet Spot) | Settings (Volume Slider, Fullscreen/Windowed, AI & Kits) |
+| :---: | :---: |
+| ![Cross Volley](resources/screenshots/06_cross_volley.png) | ![Settings Page](resources/screenshots/07_settings_page.png) |
 
 ---
 
@@ -45,6 +45,7 @@ No compiler or external DLLs are required to play the prebuilt Windows executabl
 | **Charge Potency & Shoot** | **Hold Left Click** (or **`Space`**) to charge power, **release** to strike |
 | **Corner / Volley Timing Strike** | **Single Left Click** (or **`Space`**) when the marker enters the green/gold sweet spot |
 | **Curve / Spin (Free Kicks)** | **`Q`** (bend left) / **`E`** (bend right) or **Mouse Scroll Wheel** |
+| **Toggle Fullscreen / Windowed** | **`F11`** (or via the **Settings** page) |
 | **Skip Highlight Poster / Result Banner** | **Left Click** or **`Space`** |
 | **Reset Current Rep (Practice Mode)** | **`R`** |
 | **Return to Main Menu** | **`ESC`** |
@@ -52,7 +53,7 @@ No compiler or external DLLs are required to play the prebuilt Windows executabl
 ### Game Modes
 - **START MATCH (90-Minute Highlight Reel)**: Play an 8-moment match (`11'` through `90+2'`) featuring all 5 soccer actions in randomized order against an AI club (`FC Nova`, `Atletico Pulse`, `Real Aurora`, etc.). Between highlights, a readable highlight poster introduces the next situation and any opponent counter-attack goals. Earn bonus points for **Top Bins** corners, curled free kicks, cheeky chips, and goal streaks!
 - **PRACTICE ACTIONS**: Jump straight into any of the 5 soccer actions to practice endlessly (`R` to reset immediately).
-- **TEAM & DIFFICULTY**: Choose from **5 colorful jersey palettes** (`Samba Gold`, `Sky Albiceleste`, `Fury Crimson`, `Neon Striker`, `Royal Sunset`) and **3 Goalkeeper AI difficulties** (`Amateur`, `Pro`, `World Class`).
+- **SETTINGS**: Adjust **Master Volume (`0%–100%`)** with an interactive slider, `-`/`+` buttons, **Mute**, and **Test Sound**; switch seamlessly between **Windowed (`1280×720`)** and **Fullscreen** (`F11` anytime) with crisp 16:9 aspect-ratio scaling; pick from **3 Goalkeeper AI difficulties** (`Amateur`, `Pro`, `World Class`) and **5 colorful jersey palettes** (`Samba Gold`, `Sky Albiceleste`, `Fury Crimson`, `Neon Striker`, `Royal Sunset`). Settings save automatically to `striker_settings.cfg`.
 - **HIGH SCORES**: Automatically saves your top 10 match scores and career statistics (matches won, total goals, shot conversion %) to `striker_scores.csv`.
 
 ---
