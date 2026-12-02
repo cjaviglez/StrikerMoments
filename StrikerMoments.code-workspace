@@ -1,0 +1,14 @@
+{
+    "folders": [
+        {
+            "path": "."
+        }
+    ],
+    "settings": {
+        "C_Cpp.default.cppStandard": "c++17",
+        "files.exclude": {
+            "**/build": true,
+            "**/build-win": true
+        }
+    }
+}

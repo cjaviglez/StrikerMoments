@@ -1,0 +1,14 @@
+{
+    "configurations": [
+        {
+            "name": "StrikerMoments C++17",
+            "includePath": [
+                "${workspaceFolder}/src/**",
+                "${workspaceFolder}/build/_deps/raylib-src/src"
+            ],
+            "cppStandard": "c++17",
+            "intelliSenseMode": "${default}"
+        }
+    ],
+    "version": 4
+}

@@ -1,0 +1,13 @@
+# Build directories
+build/
+build-win/
+out/
+
+# OS & temporary IDE metadata
+.vs/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Runtime high scores
+striker_scores.csv
