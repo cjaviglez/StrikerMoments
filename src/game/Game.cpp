@@ -130,6 +130,16 @@ void Game::loadSettings() {
                 if (t >= 0 && static_cast<size_t>(t) < getTeamPalettes().size()) {
                     teamPaletteIndex_ = static_cast<size_t>(t);
                 }
+            } else if (key == "playerName") {
+                std::string cleaned;
+                for (char c : val) {
+                    if (c >= 32 && c <= 125 && c != ',' && cleaned.size() < 14) {
+                        cleaned.push_back(c);
+                    }
+                }
+                if (!cleaned.empty()) {
+                    playerName_ = cleaned;
+                }
             }
         } catch (...) {
             // Ignore malformed lines safely
@@ -145,6 +155,103 @@ void Game::saveSettings() const {
     out << "fullscreen=" << (fullscreen_ ? 1 : 0) << "\n";
     out << "difficulty=" << static_cast<int>(difficulty_) << "\n";
     out << "team=" << teamPaletteIndex_ << "\n";
+    out << "playerName=" << sanitizedPlayerName() << "\n";
+}
+
+std::string Game::sanitizedPlayerName() const {
+    std::string trimmed;
+    for (char c : playerName_) {
+        if (c >= 32 && c <= 125 && c != ',') {
+            trimmed.push_back(c);
+        }
+    }
+    while (!trimmed.empty() && trimmed.front() == ' ') trimmed.erase(trimmed.begin());
+    while (!trimmed.empty() && trimmed.back() == ' ') trimmed.pop_back();
+    if (trimmed.empty()) return "STRIKER";
+    if (trimmed.size() > 14) trimmed.resize(14);
+    return trimmed;
+}
+
+void Game::updateNameTextInput() {
+    if (!editingName_) return;
+
+    int ch = GetCharPressed();
+    while (ch > 0) {
+        if (ch >= 32 && ch <= 125 && ch != ',' && playerName_.size() < 14) {
+            playerName_.push_back(static_cast<char>(ch));
+        }
+        ch = GetCharPressed();
+    }
+
+    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) {
+        if (!playerName_.empty()) {
+            playerName_.pop_back();
+        }
+    }
+
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+        editingName_ = false;
+        playerName_ = sanitizedPlayerName();
+        saveSettings();
+        audio_.playClick();
+    }
+}
+
+void Game::drawNameInputBox(Rectangle bounds, const char* label) {
+    Vector2 mouse = getVirtualMousePosition();
+    bool hovered = CheckCollisionPointRec(mouse, bounds);
+
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (hovered) {
+            editingName_ = true;
+            audio_.playClick();
+        } else if (editingName_) {
+            editingName_ = false;
+            playerName_ = sanitizedPlayerName();
+            saveSettings();
+        }
+    }
+
+    // Label above or left of input
+    if (label && label[0] != '\0') {
+        renderer_.drawText(label, bounds.x + 2.0f, bounds.y - 21.0f, 13.5f, Color{176, 206, 248, 240});
+    }
+
+    Color borderCol = editingName_ ? Color{255, 224, 66, 255}
+                                   : (hovered ? Color{110, 210, 255, 240} : Color{110, 136, 186, 175});
+    DrawRectangleRounded(bounds, 0.30f, 8, editingName_ ? Color{24, 38, 76, 255} : Color{18, 28, 56, 245});
+    DrawRectangleRoundedLinesEx(bounds, 0.30f, 8, editingName_ ? 3.0f : 2.0f, borderCol);
+
+    bool showPlaceholder = playerName_.empty() && !editingName_;
+    std::string display = showPlaceholder ? "Click to enter name..." : playerName_;
+    if (editingName_ && (static_cast<int>(timeSec_ * 2.4f) % 2 == 0)) {
+        display += "|";
+    }
+
+    Color textCol = showPlaceholder ? Color{140, 162, 202, 200} : WHITE;
+    renderer_.drawText(display.c_str(), bounds.x + 16.0f, bounds.y + (bounds.height - 20.0f) * 0.5f, 20.0f, textCol);
+
+    const char* hint = editingName_ ? "TYPE + ENTER" : "CLICK TO EDIT";
+    float hw = renderer_.measureText(hint, 11.5f);
+    renderer_.drawText(hint, bounds.x + bounds.width - hw - 12.0f, bounds.y + (bounds.height - 12.0f) * 0.5f,
+                       11.5f, editingName_ ? Color{255, 224, 66, 230} : Color{150, 176, 218, 190});
+}
+
+void Game::commitMatchScore() {
+    if (scoreSavedThisMatch_) return;
+    playerName_ = sanitizedPlayerName();
+    saveSettings();
+
+    const auto& st = matchMgr_.getStats();
+    HighScoreEntry entry;
+    entry.playerName = playerName_;
+    entry.score = st.totalPoints;
+    entry.playerGoals = st.playerGoals;
+    entry.opponentGoals = st.opponentGoals;
+    entry.accuracyPct = st.accuracyPercent();
+    entry.difficulty = st.difficulty;
+    scoreMgr_.recordMatch(entry, st.shotsTaken);
+    scoreSavedThisMatch_ = true;
 }
 
 void Game::renderFrameToWindow() {
@@ -206,6 +313,9 @@ bool Game::drawButton(Rectangle bounds, const char* label, Color baseColor, Colo
 }
 
 void Game::startMatch() {
+    editingName_ = false;
+    playerName_ = sanitizedPlayerName();
+    saveSettings();
     practiceMode_ = false;
     scoreSavedThisMatch_ = false;
     gkAI_.setDifficulty(difficulty_);
@@ -215,6 +325,7 @@ void Game::startMatch() {
 }
 
 void Game::startPractice(ScenarioType type) {
+    editingName_ = false;
     practiceMode_ = true;
     practiceType_ = type;
     gkAI_.setDifficulty(difficulty_);
@@ -229,19 +340,8 @@ void Game::startPractice(ScenarioType type) {
 
 void Game::launchCurrentMatchMoment() {
     if (matchMgr_.isMatchOver()) {
+        editingName_ = false;
         screen_ = GameScreen::MatchSummary;
-        if (!scoreSavedThisMatch_) {
-            const auto& st = matchMgr_.getStats();
-            HighScoreEntry entry;
-            entry.playerName = playerName_;
-            entry.score = st.totalPoints;
-            entry.playerGoals = st.playerGoals;
-            entry.opponentGoals = st.opponentGoals;
-            entry.accuracyPct = st.accuracyPercent();
-            entry.difficulty = st.difficulty;
-            scoreMgr_.recordMatch(entry, st.shotsTaken);
-            scoreSavedThisMatch_ = true;
-        }
         return;
     }
 
@@ -328,6 +428,12 @@ void Game::update(float dt) {
     particles_.update(dt);
     fullscreen_ = isFullscreenActive();
 
+    if (screen_ == GameScreen::MainMenu || screen_ == GameScreen::MatchSummary) {
+        updateNameTextInput();
+    } else {
+        editingName_ = false;
+    }
+
     if (screen_ == GameScreen::MomentIntro) {
         introTimer_ -= dt;
         bool canSkip = (introTimer_ <= kMomentIntroDuration - 0.35f);
@@ -363,11 +469,19 @@ void Game::update(float dt) {
                 launchCurrentMatchMoment();
             }
         }
-    } else if (screen_ != GameScreen::MainMenu && IsKeyPressed(KEY_ESCAPE)) {
-        if (screen_ == GameScreen::Settings) {
+    } else if (IsKeyPressed(KEY_ESCAPE)) {
+        if (editingName_) {
+            editingName_ = false;
+            playerName_ = sanitizedPlayerName();
             saveSettings();
+        } else if (screen_ != GameScreen::MainMenu) {
+            if (screen_ == GameScreen::Settings) {
+                saveSettings();
+            } else if (screen_ == GameScreen::MatchSummary) {
+                commitMatchScore();
+            }
+            screen_ = GameScreen::MainMenu;
         }
-        screen_ = GameScreen::MainMenu;
     }
 }
 
@@ -382,7 +496,7 @@ void Game::draw() {
             if (activeScenario_) {
                 renderer_.drawGameplayScene(
                     *activeScenario_, currentTeam(), particles_,
-                    practiceMode_ ? nullptr : &matchMgr_, practiceMode_, timeSec_);
+                    practiceMode_ ? nullptr : &matchMgr_, practiceMode_, timeSec_, sanitizedPlayerName());
             }
             break;
         case GameScreen::MatchSummary:   drawMatchSummary(); break;
@@ -407,24 +521,30 @@ void Game::drawMainMenu() {
                                 0.45f, 8, 1.5f, Color{92, 242, 255, 110});
     renderer_.drawTextCentered(sub, PitchRenderer::kScreenW * 0.5f, 156.0f, 16.5f, Color{92, 242, 255, 255});
 
-    float cardW = 420.0f;
+    float cardW = 432.0f;
     float cardX = (PitchRenderer::kScreenW - cardW) * 0.5f;
-    DrawRectangleRounded({cardX - 24, 212, cardW + 48, 440}, 0.12f, 10, Color{12, 20, 44, 232});
-    DrawRectangleRoundedLinesEx({cardX - 24, 212, cardW + 48, 440}, 0.12f, 10, 3.0f, toRayColor(currentTeam().primary));
+    DrawRectangleRounded({cardX - 24, 194, cardW + 48, 466}, 0.11f, 10, Color{12, 20, 44, 234});
+    DrawRectangleRoundedLinesEx({cardX - 24, 194, cardW + 48, 466}, 0.11f, 10, 3.0f, toRayColor(currentTeam().primary));
 
-    if (drawButton({cardX, 238, cardW, 68}, "START MATCH", Color{0, 186, 106, 255}, Color{0, 222, 130, 255}, 27)) {
+    // Player Name Input Box right on the Main Menu!
+    drawNameInputBox({cardX, 224, cardW, 44}, "PLAYER NAME (SAVED WITH HIGH SCORES)");
+
+    if (drawButton({cardX, 282, cardW, 64}, "START MATCH", Color{0, 186, 106, 255}, Color{0, 222, 130, 255}, 26)) {
         startMatch();
     }
-    if (drawButton({cardX, 322, cardW, 62}, "PRACTICE ACTIONS", Color{24, 142, 234, 255}, Color{54, 176, 255, 255}, 23)) {
+    if (drawButton({cardX, 360, cardW, 56}, "PRACTICE ACTIONS", Color{24, 142, 234, 255}, Color{54, 176, 255, 255}, 22)) {
+        editingName_ = false;
         screen_ = GameScreen::PracticeSelect;
     }
-    if (drawButton({cardX, 400, cardW, 62}, "SETTINGS", Color{132, 60, 234, 255}, Color{162, 94, 255, 255}, 23)) {
+    if (drawButton({cardX, 430, cardW, 56}, "SETTINGS", Color{132, 60, 234, 255}, Color{162, 94, 255, 255}, 22)) {
+        editingName_ = false;
         screen_ = GameScreen::Settings;
     }
-    if (drawButton({cardX, 478, cardW, 62}, "HIGH SCORES", Color{234, 144, 22, 255}, Color{255, 176, 50, 255}, 23)) {
+    if (drawButton({cardX, 500, cardW, 56}, "HIGH SCORES", Color{234, 144, 22, 255}, Color{255, 176, 50, 255}, 22)) {
+        editingName_ = false;
         screen_ = GameScreen::Leaderboard;
     }
-    if (drawButton({cardX, 556, cardW, 56}, "QUIT", Color{206, 46, 74, 255}, Color{238, 70, 100, 255}, 21)) {
+    if (drawButton({cardX, 570, cardW, 52}, "QUIT", Color{206, 46, 74, 255}, Color{238, 70, 100, 255}, 20)) {
         shouldQuit_ = true;
     }
 
@@ -714,7 +834,7 @@ void Game::drawLeaderboard() {
 
 void Game::drawMomentIntro() {
     if (activeScenario_) {
-        renderer_.drawGameplayScene(*activeScenario_, currentTeam(), particles_, &matchMgr_, false, timeSec_);
+        renderer_.drawGameplayScene(*activeScenario_, currentTeam(), particles_, &matchMgr_, false, timeSec_, sanitizedPlayerName());
     }
     DrawRectangle(0, 0, PitchRenderer::kScreenW, PitchRenderer::kScreenH, Color{10, 16, 36, 165});
 
@@ -760,33 +880,55 @@ void Game::drawMatchSummary() {
     Color headlineCol = won ? Color{0, 242, 158, 255}
                             : (st.playerGoals == st.opponentGoals ? Color{255, 216, 64, 255} : Color{255, 96, 114, 255});
 
-    DrawRectangleRounded({250, 94, 780, 532}, 0.10f, 10, Color{12, 20, 44, 246});
-    DrawRectangleRoundedLinesEx({250, 94, 780, 532}, 0.10f, 10, 4.0f, headlineCol);
+    DrawRectangleRounded({220, 56, 840, 608}, 0.08f, 10, Color{12, 20, 44, 246});
+    DrawRectangleRoundedLinesEx({220, 56, 840, 608}, 0.08f, 10, 4.0f, headlineCol);
 
-    renderer_.drawTextCentered(st.resultLabel().c_str(), PitchRenderer::kScreenW * 0.5f, 122.0f, 52.0f, headlineCol, true);
+    renderer_.drawTextCentered(st.resultLabel().c_str(), PitchRenderer::kScreenW * 0.5f, 78.0f, 48.0f, headlineCol, true);
 
-    char scoreLine[96];
-    std::snprintf(scoreLine, sizeof(scoreLine), "YOU  %d  -  %d  %s", st.playerGoals, st.opponentGoals, st.opponentName.c_str());
-    renderer_.drawTextCentered(scoreLine, PitchRenderer::kScreenW * 0.5f, 194.0f, 32.0f, WHITE, true);
+    std::string displayName = sanitizedPlayerName();
+    char scoreLine[128];
+    std::snprintf(scoreLine, sizeof(scoreLine), "%s  %d  -  %d  %s",
+                  displayName.c_str(), st.playerGoals, st.opponentGoals, st.opponentName.c_str());
+    renderer_.drawTextCentered(scoreLine, PitchRenderer::kScreenW * 0.5f, 140.0f, 30.0f, WHITE, true);
 
     auto drawStatBox = [&](float x, float y, const char* label, const std::string& val, Color valCol) {
-        DrawRectangleRounded({x, y, 216, 94}, 0.2f, 8, Color{22, 34, 66, 255});
-        DrawRectangleRoundedLinesEx({x, y, 216, 94}, 0.2f, 8, 1.5f, Color{255, 255, 255, 45});
-        renderer_.drawTextCentered(label, x + 108.0f, y + 18.0f, 14.0f, Color{184, 208, 244, 235});
-        renderer_.drawTextCentered(val.c_str(), x + 108.0f, y + 46.0f, 30.0f, valCol, true);
+        DrawRectangleRounded({x, y, 228, 86}, 0.2f, 8, Color{22, 34, 66, 255});
+        DrawRectangleRoundedLinesEx({x, y, 228, 86}, 0.2f, 8, 1.5f, Color{255, 255, 255, 45});
+        renderer_.drawTextCentered(label, x + 114.0f, y + 14.0f, 13.5f, Color{184, 208, 244, 235});
+        renderer_.drawTextCentered(val.c_str(), x + 114.0f, y + 40.0f, 28.0f, valCol, true);
     };
 
-    drawStatBox(296, 268, "MATCH POINTS", std::to_string(st.totalPoints), Color{255, 224, 66, 255});
-    drawStatBox(532, 268, "SHOT ACCURACY", std::to_string(st.accuracyPercent()) + "%", Color{64, 224, 255, 255});
-    drawStatBox(768, 268, "BEST STREAK", std::to_string(st.bestStreak) + " IN A ROW", Color{0, 240, 168, 255});
+    drawStatBox(274, 198, "MATCH POINTS", std::to_string(st.totalPoints), Color{255, 224, 66, 255});
+    drawStatBox(526, 198, "SHOT ACCURACY", std::to_string(st.accuracyPercent()) + "%", Color{64, 224, 255, 255});
+    drawStatBox(778, 198, "BEST STREAK", std::to_string(st.bestStreak) + " IN A ROW", Color{0, 240, 168, 255});
 
-    drawStatBox(414, 386, "TOP BINS GOALS", std::to_string(st.topBinsGoals), Color{255, 130, 214, 255});
-    drawStatBox(650, 386, "DIFFICULTY", difficultyName(st.difficulty), Color{255, 178, 72, 255});
+    drawStatBox(400, 300, "TOP BINS GOALS", std::to_string(st.topBinsGoals), Color{255, 130, 214, 255});
+    drawStatBox(652, 300, "DIFFICULTY", difficultyName(st.difficulty), Color{255, 178, 72, 255});
 
-    if (drawButton({350, 524, 265, 62}, "PLAY AGAIN", Color{0, 186, 106, 255}, Color{0, 222, 130, 255}, 23)) {
+    // Save Score under Player Name bar
+    if (!scoreSavedThisMatch_) {
+        drawNameInputBox({274, 434, 486, 52}, "ENTER YOUR NAME TO SAVE HIGH SCORE:");
+        if (drawButton({776, 434, 230, 52}, "SAVE SCORE", Color{234, 144, 22, 255}, Color{255, 178, 52, 255}, 21)) {
+            editingName_ = false;
+            commitMatchScore();
+        }
+    } else {
+        DrawRectangleRounded({274, 430, 732, 54}, 0.3f, 8, Color{0, 140, 82, 220});
+        DrawRectangleRoundedLinesEx({274, 430, 732, 54}, 0.3f, 8, 2.0f, Color{0, 242, 158, 255});
+        std::string savedMsg = "HIGH SCORE SAVED AS \"" + sanitizedPlayerName() + "\"  (" + std::to_string(st.totalPoints) + " PTS)!";
+        renderer_.drawTextCentered(savedMsg.c_str(), PitchRenderer::kScreenW * 0.5f, 446.0f, 19.0f, WHITE, true);
+    }
+
+    if (drawButton({274, 574, 228, 58}, "PLAY AGAIN", Color{0, 186, 106, 255}, Color{0, 222, 130, 255}, 21)) {
+        commitMatchScore();
         startMatch();
     }
-    if (drawButton({665, 524, 265, 62}, "MAIN MENU", Color{46, 128, 232, 255}, Color{72, 162, 255, 255}, 23)) {
+    if (drawButton({526, 574, 228, 58}, "HIGH SCORES", Color{234, 144, 22, 255}, Color{255, 176, 50, 255}, 21)) {
+        commitMatchScore();
+        screen_ = GameScreen::Leaderboard;
+    }
+    if (drawButton({778, 574, 228, 58}, "MAIN MENU", Color{46, 128, 232, 255}, Color{72, 162, 255, 255}, 21)) {
+        commitMatchScore();
         screen_ = GameScreen::MainMenu;
     }
 }
@@ -801,6 +943,7 @@ void Game::captureShowcaseScreenshots(const std::string& /*outputDir*/) {
         TakeScreenshot(filename.c_str());
     };
 
+    playerName_ = "STRIKER";
     screen_ = GameScreen::MainMenu;
     renderAndSave("01_main_menu.png");
 

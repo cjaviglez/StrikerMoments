@@ -43,6 +43,7 @@ private:
     ScenarioType practiceType_ = ScenarioType::Penalty;
     bool shouldQuit_ = false;
     bool scoreSavedThisMatch_ = false;
+    bool editingName_ = false;
     std::string playerName_ = "STRIKER";
 
     // Display & audio settings
@@ -76,6 +77,12 @@ private:
     void setFullscreen(bool enable);
     void loadSettings();
     void saveSettings() const;
+
+    // Interactive player name input & score commit
+    void updateNameTextInput();
+    void drawNameInputBox(Rectangle bounds, const char* label);
+    void commitMatchScore();
+    std::string sanitizedPlayerName() const;
 
     // Screen update/draw helpers
     bool drawButton(Rectangle bounds, const char* label, Color baseColor, Color hoverColor, int fontSize = 24);

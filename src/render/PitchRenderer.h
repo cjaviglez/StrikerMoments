@@ -69,7 +69,8 @@ public:
         const ParticleSystem& particles,
         const MatchManager* matchMgr,
         bool isPracticeMode,
-        float timeSec
+        float timeSec,
+        const std::string& playerName = "YOU"
     );
 
     // Draws a richly shaded spinning soccer ball anywhere on screen
@@ -102,7 +103,7 @@ private:
     void drawCurveGauge(const Scenario& scenario) const;
     void drawTimingBar(const Scenario& scenario) const;
     void drawPressureBar(const Scenario& scenario) const;
-    void drawTopHUD(const Scenario& scenario, const TeamPalette& team, const MatchManager* matchMgr, bool isPracticeMode) const;
+    void drawTopHUD(const Scenario& scenario, const TeamPalette& team, const MatchManager* matchMgr, bool isPracticeMode, const std::string& playerName) const;
     void drawOutcomeBanner(const Scenario& scenario) const;
 };
 

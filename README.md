@@ -54,7 +54,7 @@ No compiler or external DLLs are required to play the prebuilt Windows executabl
 - **START MATCH (90-Minute Highlight Reel)**: Play an 8-moment match (`11'` through `90+2'`) featuring all 5 soccer actions in randomized order against an AI club (`FC Nova`, `Atletico Pulse`, `Real Aurora`, etc.). Between highlights, a readable highlight poster introduces the next situation and any opponent counter-attack goals. Earn bonus points for **Top Bins** corners, curled free kicks, cheeky chips, and goal streaks!
 - **PRACTICE ACTIONS**: Jump straight into any of the 5 soccer actions to practice endlessly (`R` to reset immediately).
 - **SETTINGS**: Adjust **Master Volume (`0%–100%`)** with an interactive slider, `-`/`+` buttons, **Mute**, and **Test Sound**; switch seamlessly between **Windowed (`1280×720`)** and **Fullscreen** (`F11` anytime) with crisp 16:9 aspect-ratio scaling; pick from **3 Goalkeeper AI difficulties** (`Amateur`, `Pro`, `World Class`) and **5 colorful jersey palettes** (`Samba Gold`, `Sky Albiceleste`, `Fury Crimson`, `Neon Striker`, `Royal Sunset`). Settings save automatically to `striker_settings.cfg`.
-- **HIGH SCORES**: Automatically saves your top 10 match scores and career statistics (matches won, total goals, shot conversion %) to `striker_scores.csv`.
+- **HIGH SCORES & PLAYER NAMES**: Type your name right on the **Main Menu** or on the **Match Summary** screen after full time and click **SAVE SCORE**—every score is saved under the entered player's name (along with match scoreline, shot accuracy %, and difficulty) in `striker_scores.csv`, and your chosen name is also displayed live on the match scoreboard!
 
 ---
 

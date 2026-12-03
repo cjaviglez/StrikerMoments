@@ -862,29 +862,31 @@ void PitchRenderer::drawTopHUD(
     const Scenario& scenario,
     const TeamPalette& team,
     const MatchManager* matchMgr,
-    bool isPracticeMode
+    bool isPracticeMode,
+    const std::string& playerName
 ) const {
     if (!isPracticeMode && matchMgr != nullptr) {
         const auto& st = matchMgr->getStats();
         const auto& moment = matchMgr->currentMoment();
 
-        DrawRectangleRounded({18, 14, 412, 66}, 0.25f, 8, Color{12, 18, 38, 236});
-        DrawRectangleRoundedLinesEx({18, 14, 412, 66}, 0.25f, 8, 2.0f, Color{255, 255, 255, 65});
+        DrawRectangleRounded({18, 14, 428, 66}, 0.25f, 8, Color{12, 18, 38, 236});
+        DrawRectangleRoundedLinesEx({18, 14, 428, 66}, 0.25f, 8, 2.0f, Color{255, 255, 255, 65});
         DrawRectangleRounded({26, 22, 10, 50}, 0.4f, 4, toRayColor(team.primary));
 
-        drawText("YOU", 46.0f, 22.0f, 15.0f, Color{200, 222, 255, 255});
+        std::string shortName = playerName.empty() ? "YOU" : playerName.substr(0, 8);
+        drawText(shortName.c_str(), 44.0f, 22.0f, 14.5f, Color{200, 222, 255, 255});
         char scoreBuf[32];
         std::snprintf(scoreBuf, sizeof(scoreBuf), "%d - %d", st.playerGoals, st.opponentGoals);
-        drawText(scoreBuf, 98.0f, 18.0f, 26.0f, Color{255, 224, 66, 255});
-        drawText(st.opponentName.c_str(), 184.0f, 22.0f, 15.0f, Color{255, 162, 178, 255});
+        drawText(scoreBuf, 128.0f, 18.0f, 25.0f, Color{255, 224, 66, 255});
+        drawText(st.opponentName.c_str(), 212.0f, 22.0f, 14.5f, Color{255, 162, 178, 255});
 
-        DrawRectangleRounded({346, 22, 74, 30}, 0.35f, 6, Color{0, 206, 134, 255});
-        drawTextCentered(moment.minuteLabel.c_str(), 383.0f, 28.0f, 17.0f, Color{12, 22, 36, 255});
+        DrawRectangleRounded({360, 22, 76, 30}, 0.35f, 6, Color{0, 206, 134, 255});
+        drawTextCentered(moment.minuteLabel.c_str(), 398.0f, 28.0f, 17.0f, Color{12, 22, 36, 255});
 
         char subBuf[64];
         std::snprintf(subBuf, sizeof(subBuf), "Moment %zu/%zu   |   PTS: %d",
                       matchMgr->currentMomentIndex() + 1, matchMgr->totalMoments(), st.totalPoints);
-        drawText(subBuf, 46.0f, 54.0f, 13.5f, Color{185, 206, 238, 255});
+        drawText(subBuf, 44.0f, 54.0f, 13.5f, Color{185, 206, 238, 255});
     } else {
         DrawRectangleRounded({18, 14, 256, 60}, 0.25f, 8, Color{12, 18, 38, 232});
         DrawRectangleRoundedLinesEx({18, 14, 256, 60}, 0.25f, 8, 2.0f, Color{0, 230, 172, 110});
@@ -959,7 +961,8 @@ void PitchRenderer::drawGameplayScene(
     const ParticleSystem& particles,
     const MatchManager* matchMgr,
     bool isPracticeMode,
-    float timeSec
+    float timeSec,
+    const std::string& playerName
 ) {
     Camera2D cam{};
     cam.zoom = 1.0f;
@@ -1048,7 +1051,7 @@ void PitchRenderer::drawGameplayScene(
     particles.draw();
     EndMode2D();
 
-    drawTopHUD(scenario, team, matchMgr, isPracticeMode);
+    drawTopHUD(scenario, team, matchMgr, isPracticeMode, playerName);
     drawPowerBar(scenario);
     drawCurveGauge(scenario);
     drawTimingBar(scenario);
